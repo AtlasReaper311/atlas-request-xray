@@ -61,9 +61,61 @@ function usesPublishGate(text) {
   );
 }
 
+const GATE_PIN = "d1b1b308301c1413788a201bbcc128e117495f8d";
+
+function jobBlock(text, name) {
+  const start = text.search(new RegExp("^ {2}" + name + ":", "m"));
+  if (start < 0) {
+    return "";
+  }
+  const rest = text.slice(start);
+  const next = rest.slice(1).search(/\n {2}[a-z]/);
+  return next < 0 ? rest : rest.slice(0, next + 1);
+}
+
+function allowsExplicitPublish(text) {
+  const jobsAt = text.indexOf("\njobs:\n");
+  const trigger = jobsAt < 0 ? "" : text.slice(0, jobsAt);
+  const gate = jobBlock(text, "checks-passed");
+  const deploy = jobBlock(text, "deploy");
+  return (
+    /^ {2}workflow_dispatch:/m.test(trigger) &&
+    !/^ {2}push:/m.test(trigger) &&
+    starts(text, "workflow_dispatch", "main") &&
+    !starts(text, "push", "main") &&
+    gate.includes("timeout-minutes: 35") &&
+    gate.includes(`ref: ${GATE_PIN}`) &&
+    gate.includes('ATLAS_PUBLISH_WAIT_SECONDS: "1800"') &&
+    gate.includes("require_publish_checks.py") &&
+    gate.includes("steps.decide.outputs.decision != 'publish'") &&
+    deploy.includes("needs: [checks-passed]") &&
+    deploy.includes(`validate-static.yml@${GATE_PIN}`) &&
+    deploy.includes("caller_event: ${{ github.event_name }}")
+  );
+}
+
 test("a valid production publish is allowed", () => {
   assert.equal(starts(source, "workflow_dispatch", "main"), true);
   assert.equal(usesPublishGate(source), true);
+  assert.equal(allowsExplicitPublish(source), true);
+});
+
+test("an invalid publish is refused", () => {
+  const withoutWait = source.replace('ATLAS_PUBLISH_WAIT_SECONDS: "1800"', "");
+  assert.equal(allowsExplicitPublish(withoutWait), false);
+
+  const oldPin = source.replaceAll(GATE_PIN, "c129326d68fcec0481eb475c4b101d6a3ffe7eb7");
+  assert.equal(allowsExplicitPublish(oldPin), false);
+
+  const shortTimeout = source.replace("timeout-minutes: 35", "timeout-minutes: 10");
+  assert.equal(allowsExplicitPublish(shortTimeout), false);
+
+  const pushTrigger = source.replace(
+    "on:\n  workflow_dispatch:\n",
+    "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n",
+  );
+  assert.equal(allowsExplicitPublish(pushTrigger), false);
+  assert.equal(starts(source, "push", "main"), false);
 });
 
 test("a push to main is refused", () => {
