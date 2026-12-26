@@ -39,3 +39,13 @@ test("header navigation spacing matches the internal Atlas shell", async () => {
   assert.match(css, /\.atlas-header__nav a\s*\{[^}]*font: 400 11px\/1 var\(--mono\);/s);
   assert.doesNotMatch(css, /\.atlas-header__nav\s*\{[^}]*gap: 24px;/s);
 });
+
+test("header and mobile navigation list the six shared routes in order", async () => {
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const routes = ["work", "writing", "lab", "ai", "systems", "about"];
+  for (const marker of ['<nav class="atlas-header__nav"', '<nav class="atlas-mobile-nav"']) {
+    const block = html.slice(html.indexOf(marker), html.indexOf("</nav>", html.indexOf(marker)));
+    const found = [...block.matchAll(/https:\/\/atlas-systems\.uk\/([a-z]+)\/"/g)].map((match) => match[1]);
+    assert.deepEqual(found, routes, `${marker} routes`);
+  }
+});
